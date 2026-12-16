@@ -1,6 +1,6 @@
 services:
   app:
-    image: localhost:8081/docker/hiitismypage/pipeline-lab:latest
+    image: localhost:8081/docker/hiitismypage/pipeline-lab:${APP_TAG:-latest}
     platform: linux/amd64
     container_name: demo-app
     ports:
