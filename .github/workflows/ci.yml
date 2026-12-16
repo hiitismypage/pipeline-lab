@@ -35,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.app.outputs.version }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +45,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=sha,format=long
+            type=sha,format=long,enable=${{ github.ref_type == 'branch' }}
             type=semver,pattern={{version}}
             type=raw,value=latest,enable={{is_default_branch}}
 
@@ -65,14 +66,14 @@ jobs:
           context: app
           load: true
           build-args: APP_VERSION=${{ steps.app.outputs.version }}
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ env.IMAGE }}:scan
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          image-ref: ${{ env.IMAGE }}:scan
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           trivyignores: .trivyignore
@@ -86,6 +87,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push image
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: app
@@ -106,9 +108,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run container
+        env:
+          DIGEST: ${{ needs.docker.outputs.digest }}
         run: |
-          docker pull "$IMAGE:sha-$GITHUB_SHA"
-          docker run -d --name app -p 8000:8000 "$IMAGE:sha-$GITHUB_SHA"
+          docker pull "$IMAGE@$DIGEST"
+          docker run -d --name app -p 8000:8000 "$IMAGE@$DIGEST"
 
       - name: Check health
         run: |
