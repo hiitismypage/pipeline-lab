@@ -1,72 +1,55 @@
-# Лабораторная: сквозной пайплайн — от коммита до деплоя
+# pipeline-lab
 
-**Что делаем:** связываем всё, что изучили раньше (Git, Docker,
-CI/CD, Artifactory), в одну рабочую цепочку и добавляем к ней
-сканирование уязвимостей:
+Лабораторная «Сквозной пайплайн — от коммита до деплоя» по курсу
+«Инструменты промышленной разработки».
 
 ```
-git push → GitHub Actions: lint → test → build → Trivy → push в GHCR
-                                                        ↓
-                            Artifactory (кэширует GHCR, staging → release)
-                                                        ↓
-                            docker compose pull → up → smoke-проверка
+git push / git tag v*
+  → GitHub Actions: lint-test → docker (build → Trivy → push в GHCR) → smoke
+  → Artifactory: docker (virtual) → docker-staging-local → docker-release-local
+  → docker compose up из release-репозитория
 ```
 
-Без Kubernetes: деплоим локально через docker compose.
+## Что где лежит
 
-## Как работать
+| Путь | Что это |
+|---|---|
+| `app/` | Flask-приложение, тесты, Dockerfile |
+| `.github/workflows/ci.yml` | пайплайн: lint, тесты, сборка, Trivy, публикация, smoke |
+| `.trivyignore` | исключения для Trivy |
+| `docker-compose.yml` | стенд JFrog Container Registry + PostgreSQL |
+| `docker-compose.deploy.yml` | деплой приложения из release-репозитория |
+| `scripts/promote.sh` | staging → release |
+| `lesson1/`, `lesson2/`, `templates/`, `jenkins-demo/`, `slides.html` | исходные материалы лабораторной |
 
-1. **Занятие 1** — папка `lesson1/`. Занятие вместе с преподавателем:
-   он показывает шаг на экране, вы повторяете у себя. К концу
-   занятия у каждого должна работать вся цепочка.
-2. **Занятие 2** — папка `lesson2/`, задания `task01`…`task08` по порядку.
-   Выполняете самостоятельно; после каждого блока преподаватель
-   показывает эталонное решение и разбирает типичные ошибки.
-3. В заданиях встречаются пропуски `____` и пометки `<ВПИШИТЕ ...>` —
-   подставьте свои значения.
-4. `templates/` — заготовки и сломанный workflow для задания 4.
-5. В конце каждого README — что сдать в отчёт.
-6. `slides.html` — презентация с теорией и схемой пайплайна
-   (открыть в браузере).
+## Как запустить
 
-## Подготовка
+Нужны Docker, Python 3.10+, jfrog CLI (`jf c add` на `http://localhost:8082`).
 
-Нужно заранее:
+```bash
+# проверки, которые делает CI
+cd app
+python3 -m venv venv && . venv/bin/activate
+pip install -r requirements-dev.txt
+ruff check .
+pytest tests -v
+cd ..
 
-- аккаунт на GitHub и персональный токен (classic) с правами
-  `read:packages`, `write:packages` — создаём на занятии 1, шаг 0;
-- Docker (Docker Desktop или colima);
-- Python 3.10+ и `make`-подобный терминал;
-- jfrog CLI — настроен ещё в artifactory-lab (`jf c show`).
+# стенд реестра: UI на localhost:8082, docker-репозитории на localhost:8081
+docker compose up -d
+```
 
-## Оценка
+В Artifactory нужны репозитории: remote `docker-ghcr` (URL `https://ghcr.io`),
+virtual `docker` поверх него, local `docker-staging-local` и `docker-release-local`.
 
-lesson 2:
+## Выпуск версии
 
-1 и 2 - 2 балла
+```bash
+git tag v1.0.1 && git push origin v1.0.1    # пайплайн соберёт образ 1.0.1
+docker login localhost:8081
+scripts/promote.sh 1.0.1                    # staging → release
+APP_TAG=1.0.1 docker compose -f docker-compose.deploy.yml up -d
+curl localhost:8080                         # {"service":"demo-app","version":"1.0.1",...}
+```
 
-3 - 4
-
-4 - 5
-
-5 - 6
-
-6 - 7
-
-7 - 8
-
-8 - 9
-
-lesson 1 и lesson 2 выполнены полностью - 10
-
-## Про Jenkins
-
-В пайплайне используем GitHub Actions. Аналог того же пайплайна
-на Jenkins лежит в `jenkins-demo/` — преподаватель кратко покажет
-его в конце занятия 1. Подробно Jenkins разбираем отдельно —
-**на семинаре наставника**.
-
-## Что сдаём
-
-Один отчёт: по занятию 1 — скриншоты из шагов, по занятию 2 — артефакты
-из каждого задания (см. раздел «В отчёт» в каждом README).
+Откат — тот же `up -d` с предыдущим тегом: `APP_TAG=1.0.0 docker compose -f docker-compose.deploy.yml up -d`.
