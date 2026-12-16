@@ -1,4 +1,5 @@
 import os
+import platform
 
 from flask import Flask, jsonify
 
@@ -9,7 +10,11 @@ app = Flask(__name__)
 
 @app.get("/")
 def index():
-    return jsonify(service="demo-app", version=APP_VERSION)
+    return jsonify(
+        service="demo-app",
+        version=APP_VERSION,
+        python=platform.python_version(),
+    )
 
 
 @app.get("/health")
