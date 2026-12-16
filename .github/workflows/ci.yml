@@ -3,10 +3,14 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
   packages: write
+
+env:
+  IMAGE: ghcr.io/hiitismypage/pipeline-lab
 
 jobs:
   lint-test:
@@ -32,6 +36,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=long
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: App version
+        id: app
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Build image
@@ -39,15 +62,15 @@ jobs:
         with:
           context: app
           load: true
-          build-args: APP_VERSION=${{ github.sha }}
-          tags: ghcr.io/hiitismypage/pipeline-lab:${{ github.sha }}
+          build-args: APP_VERSION=${{ steps.app.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ghcr.io/hiitismypage/pipeline-lab:${{ github.sha }}
+          image-ref: ${{ env.IMAGE }}:sha-${{ github.sha }}
           severity: CRITICAL
           exit-code: "1"
 
@@ -63,8 +86,6 @@ jobs:
         with:
           context: app
           push: true
-          build-args: APP_VERSION=${{ github.sha }}
-          tags: |
-            ghcr.io/hiitismypage/pipeline-lab:${{ github.sha }}
-            ghcr.io/hiitismypage/pipeline-lab:latest
+          build-args: APP_VERSION=${{ steps.app.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
